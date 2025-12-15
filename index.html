@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ShivaOS: Instant</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Outfit:wght@300;500;700&display=swap');
+
+        :root {
+            --gold: #FFD700;
+            --glass: rgba(20, 20, 30, 0.9);
+            --border: 1px solid rgba(255, 215, 0, 0.15);
+        }
+
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Outfit', sans-serif; user-select: none; color: white; }
+
+        /* --- LAYERS --- */
+        #canvas-layer { position: fixed; inset: 0; z-index: 0; opacity: 0; transition: opacity 1s; } 
+        #ui-layer { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+
+        /* --- HUD --- */
+        .top-bar {
+            pointer-events: auto; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent);
+        }
+        .xp-pill {
+            background: rgba(255, 215, 0, 0.1); border: 1px solid var(--gold); padding: 5px 15px; 
+            border-radius: 20px; font-weight: bold; color: var(--gold); backdrop-filter: blur(5px);
+        }
+
+        /* --- DOCK --- */
+        .dock-container {
+            pointer-events: auto; padding: 20px; background: linear-gradient(to top, rgba(0,0,0,1), transparent);
+            overflow-x: auto; white-space: nowrap; display: flex; justify-content: center; gap: 12px;
+        }
+        .dock-icon {
+            width: 60px; height: 60px; background: rgba(30,30,40,0.6); border-radius: 16px; border: var(--border);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: 0.2s; cursor: pointer; flex-shrink: 0; position: relative;
+        }
+        .dock-icon.active { background: rgba(255, 215, 0, 0.15); border-color: var(--gold); transform: translateY(-5px); }
+        .dock-icon span { font-size: 1.6rem; margin-bottom: 2px; }
+        .dock-icon label { font-size: 0.6rem; font-weight: 700; text-transform: uppercase; color: #aaa; }
+
+        /* --- OVERLAYS --- */
+        .overlay-panel {
+            position: absolute; top: 70px; left: 15px; right: 15px; bottom: 110px;
+            background: rgba(10, 10, 15, 0.95); border: 1px solid #333; border-radius: 20px;
+            display: none; flex-direction: column; animation: slideUp 0.3s ease; pointer-events: auto;
+        }
+        .panel-header { padding: 15px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; }
+        .panel-body { flex: 1; overflow-y: auto; padding: 15px; }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        /* --- COMPONENTS --- */
+        .card { background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #333; }
+        .btn-gold { width: 100%; padding: 12px; background: var(--gold); border: none; border-radius: 8px; font-weight: bold; color: #000; margin-top: 10px; }
+
+        /* --- LOADER --- */
+        #loader {
+            position: fixed; inset: 0; background: #000; z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.5s;
+        }
+        .loading-text { margin-top: 15px; font-family: monospace; color: #666; font-size: 0.8rem; }
+
+    </style>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+</head>
+<body>
+
+    <div id="loader">
+        <div style="font-size:3rem; animation:pulse 1s infinite;">🕉️</div>
+        <div class="loading-text" id="load-msg">INITIALIZING UI...</div>
+    </div>
+
+    <div id="canvas-layer"></div>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div style="font-family:'Cinzel'; font-weight:bold;">SHIVA OS</div>
+            <div class="xp-pill">🕉️ <span id="xp">108</span></div>
+        </div>
+
+        <div id="overlay-panel" class="overlay-panel">
+            <div class="panel-header">
+                <span id="p-title" style="color:var(--gold); font-family:'Cinzel';">App</span>
+                <span onclick="UI.close()" style="cursor:pointer;">✕</span>
+            </div>
+            <div class="panel-body" id="p-content"></div>
+        </div>
+
+        <div class="dock-container" id="dock"></div>
+    </div>
+
+    <script>
+        /* --- 1. UI SYSTEM (Loads First) --- */
+        const UI = {
+            init() {
+                this.renderDock();
+                // Fake loader progress to show responsiveness
+                setTimeout(() => document.getElementById('load-msg').innerText = "STARTING ENGINE...", 500);
+            },
+
+            apps: [
+                {id:'sanctum', i:'🛕', n:'Sanctum', type:'3d'}, {id:'sadhana', i:'📿', n:'Sadhana', type:'3d'},
+                {id:'yatra', i:'🗺️', n:'Yatra', type:'3d'}, {id:'ascent', i:'🏔️', n:'Ascent', type:'3d'},
+                {id:'panchang', i:'📅', n:'Panchang'}, {id:'ahara', i:'🥗', n:'Ahara'},
+                {id:'media', i:'🎧', n:'Media'}, {id:'gyan', i:'🧠', n:'Gyan'},
+                {id:'parivar', i:'👪', n:'Parivar'}, {id:'yantra', i:'🧿', n:'Yantra'},
+                {id:'sankalpa', i:'📜', n:'Sankalpa'}, {id:'prasad', i:'🏆', n:'Prasad'},
+                {id:'mantra', i:'🗣️', n:'Mantra'}, {id:'chakra', i:'🧘', n:'Chakra'},
+                {id:'festivals', i:'🎉', n:'Utsav'}, {id:'rudra', i:'🌰', n:'Rudraksha'},
+                {id:'daan', i:'🤲', n:'Daan'}, {id:'dreams', i:'✨', n:'Dreams'},
+                {id:'settings', i:'⚙️', n:'Settings'}
+            ],
+
+            renderDock() {
+                document.getElementById('dock').innerHTML = this.apps.map(a => `
+                    <div class="dock-icon" onclick="UI.open('${a.id}')">
+                        <span>${a.i}</span><label>${a.n}</label>
+                    </div>
+                `).join('');
+            },
+
+            open(id) {
+                const app = this.apps.find(a => a.id === id);
+                if (app.type === '3d') {
+                    UI.close();
+                    if (window.Engine) Engine.flyTo(id);
+                } else {
+                    document.getElementById('p-title').innerText = app.n;
+                    document.getElementById('p-content').innerHTML = Content[id] ? Content[id]() : 'Loading...';
+                    document.getElementById('overlay-panel').style.display = 'flex';
+                }
+            },
+            close() { document.getElementById('overlay-panel').style.display = 'none'; }
+        };
+
+        /* --- 2. ENGINE LOADER (Async) --- */
+        window.onload = () => {
+            UI.init();
+            
+            // Wait for Libraries
+            const interval = setInterval(() => {
+                if (window.THREE && window.gsap) {
+                    clearInterval(interval);
+                    Engine.init();
+                    setTimeout(() => {
+                        document.getElementById('loader').style.opacity = 0;
+                        setTimeout(()=>document.getElementById('loader').style.display='none', 500);
+                    }, 500);
+                }
+            }, 100);
+        };
+
+        /* --- 3. 3D ENGINE --- */
+        const Engine = {
+            scene: null, camera: null, renderer: null,
+            
+            init() {
+                this.scene = new THREE.Scene();
+                this.scene.fog = new THREE.FogExp2(0x000000, 0.02);
+                
+                this.camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+                this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Limit quality for speed
+                document.getElementById('canvas-layer').appendChild(this.renderer.domElement);
+                document.getElementById('canvas-layer').style.opacity = 1;
+
+                // Lighting
+                const amb = new THREE.AmbientLight(0xffffff, 0.5);
+                const dir = new THREE.DirectionalLight(0xffd700, 1.5);
+                dir.position.set(5, 10, 5);
+                this.scene.add(amb, dir);
+
+                // Stars (Procedural)
+                const geo = new THREE.BufferGeometry();
+                const pos = new Float32Array(3000 * 3);
+                for(let i=0; i<3000*3; i++) pos[i] = (Math.random()-0.5)*200;
+                geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+                this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({color:0xffffff, size:0.1})));
+
+                // Build Zones
+                World.build(this.scene);
+
+                this.camera.position.set(0, 3, 10);
+                this.animate();
+            },
+
+            flyTo(id) {
+                const z = World.zones[id];
+                if(z) gsap.to(this.camera.position, {x:z.x, y:z.y+3, z:z.z+8, duration:1.5, ease:"power2.inOut"});
+            },
+
+            animate() {
+                requestAnimationFrame(this.animate.bind(this));
+                this.renderer.render(this.scene, this.camera);
+            }
+        };
+
+        const World = {
+            zones: {
+                sanctum: {x:0, y:0, z:0},
+                sadhana: {x:-15, y:0, z:0},
+                yatra: {x:15, y:0, z:0},
+                ascent: {x:0, y:15, z:0}
+            },
+            build(scene) {
+                // Sanctum (Center)
+                const sGroup = new THREE.Group();
+                sGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(3,3,0.2,32), new THREE.MeshStandardMaterial({color:0x333})));
+                const ling = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1.5, 4, 16), new THREE.MeshStandardMaterial({color:0x111}));
+                ling.position.y=0.8; sGroup.add(ling);
+                scene.add(sGroup);
+
+                // Sadhana (Left)
+                const mGroup = new THREE.Group();
+                mGroup.position.set(-15,0,0);
+                for(let i=0; i<12; i++) {
+                    const b = new THREE.Mesh(new THREE.SphereGeometry(0.3), new THREE.MeshStandardMaterial({color:0x8B4513}));
+                    b.position.set(Math.cos(i/12*6.28)*2, Math.sin(i/12*6.28)*2+1, 0); mGroup.add(b);
+                }
+                scene.add(mGroup);
+
+                // Yatra (Right)
+                const yGroup = new THREE.Group();
+                yGroup.position.set(15,0,0);
+                yGroup.add(new THREE.Mesh(new THREE.BoxGeometry(5,0.2,5), new THREE.MeshStandardMaterial({color:0x224466})));
+                scene.add(yGroup);
+
+                // Ascent (Up)
+                const aGroup = new THREE.Group();
+                aGroup.position.set(0,15,0);
+                aGroup.add(new THREE.Mesh(new THREE.ConeGeometry(5,10,4), new THREE.MeshStandardMaterial({color:0x444})));
+                scene.add(aGroup);
+            }
+        };
+
+        /* --- 3. APP CONTENT --- */
+        const Content = {
+            panchang: () => `<div class="card"><h3>Today</h3><p>Shukla Paksha Chaturdashi</p></div><div class="cal-grid">${Array(30).fill(0).map((_,i)=>`<div class="cal-day ${i===13?'active':''}">${i+1}</div>`).join('')}</div>`,
+            media: () => `<div class="card"><h3>Music</h3><button class="btn-gold" onclick="window.open('http://spotify.com')">Open Spotify</button></div>`,
+            ahara: () => `<div class="card"><h3>Satvik Diet</h3><p>Today: Fruits & Milk</p></div>`,
+            // ... Add other simple HTML returns for remaining apps
+            settings: () => `<div class="card"><button class="btn-gold" onclick="location.reload()">Reset App</button></div>`
+        };
+
+        // Add keyframes for loader
+        const style = document.createElement('style');
+        style.innerHTML = `@keyframes pulse { 0%{transform:scale(1);} 50%{transform:scale(1.2);} 100%{transform:scale(1);} }`;
+        document.head.appendChild(style);
+
+    </script>
+</body>
+</html>
